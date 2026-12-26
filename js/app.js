@@ -193,6 +193,10 @@ function syncButton() {
 }
 
 function gate() {
+  if (ui.error) {
+    $('#main').innerHTML = `<section class="login" role="alert"><span class="logo">${icon('plan')}</span><h1>Não deu para abrir</h1><p>${esc(ui.error)}</p>${btn('Tentar de novo', 'reload', '', 'primary')}</section>`;
+    return;
+  }
   const loading = ui.gate === 'loading';
   $('#main').innerHTML = `<section class="login"><span class="logo">${icon('plan')}</span><h1>Miss Sena</h1><p>${loading ? 'Abrindo suas aulas…' : 'Suas aulas particulares organizadas, no celular e no computador.'}</p>
     ${loading ? '' : btn('<svg class="g" viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285F4" d="M45 24.5c0-1.6-.1-2.800-.4-4H24v7.5h12c-.2 2-1.5 4.900-4.5 6.900l7 5.400c4.200-3.900 6.5-9.5 6.5-15.800z"/><path fill="#34A853" d="M24 46c5.900 0 10.900-2 14.5-5.300l-7-5.400c-1.900 1.300-4.400 2.200-7.5 2.200-5.800 0-10.700-3.800-12.400-9.100l-7.200 5.6C8 41.100 15.400 46 24 46z"/><path fill="#FBBC05" d="M11.6 28.400a13.5 13.5 0 0 1 0-8.700l-7.200-5.6a22 22 0 0 0 0 19.900z"/><path fill="#EA4335" d="M24 10.5c4.100 0 6.900 1.800 8.5 3.300l6.200-6C34.900 4.200 29.900 2 24 2 15.400 2 8 6.900 4.400 14.100l7.200 5.6C13.300 14.300 18.200 10.5 24 10.5z"/></svg> Entrar com o Google', 'login', '', 'big')}</section>`;
@@ -530,6 +534,7 @@ const actions = {
   disconnect: () => { google.disconnect(); ui.sync = ''; render(); },
   sample: () => store.startDemo(sampleData()),
   clearSample: () => { store.stopDemo(); location.hash = 'hoje'; },
+  reload: () => location.reload(),
   login: async () => { try { await cloud.login(); } catch (error) { toast(error.message); } },
   logout: () => confirmBox('Sair da conta?', 'Seus dados continuam salvos na conta e saem deste aparelho.', 'Sair', async () => {
     try { await cloud.logout(); location.hash = ''; location.reload(); } catch (error) { toast(error.message); }
@@ -579,9 +584,15 @@ function offerLocalData() {
   });
 }
 
+function failed(error) {
+  if (!ui.gate) { toast(error.message); return; }
+  ui.error = error.message;
+  render();
+}
+
 if (cloud.enabled) {
   cloud.start({
     onUser(user) { ui.gate = user ? '' : 'login'; render(); if (user) offerLocalData(); },
-    onFail(error) { toast(error.message); },
-  }).catch(() => { toast('Não foi possível abrir. Confira a internet e recarregue a página.'); });
+    onFail: failed,
+  }).catch(() => failed(new Error('Confira a internet e tente de novo.')));
 }
