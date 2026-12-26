@@ -64,7 +64,7 @@ async function runOnce() {
       again = true;
     } else {
       // Se mudou durante o envio, continua marcada para enviar de novo.
-      const changed = current !== lesson;
+      const changed = ['start', 'minutes', 'topic', 'location', 'studentId'].some((k) => current[k] !== lesson[k]);
       store.save('lessons', { id, googleEventId: eventId, dirty: changed });
       if (changed) again = true;
     }

@@ -1,52 +1,19 @@
-// Integração com o Google Agenda direto do navegador (Google Identity Services).
+// Conversa com o Google Agenda direto do navegador.
 // O token de acesso fica só na memória da página e nunca é gravado.
-const GIS_URL = 'https://accounts.google.com/gsi/client';
 const API = 'https://www.googleapis.com/calendar/v3';
-const SCOPE = 'https://www.googleapis.com/auth/calendar.events';
+const TOKEN_LIFE = 55 * 60 * 1000; // o Google libera por 1 hora
 
 let token = null;
 let expiresAt = 0;
-let gisPromise = null;
 
 export const isConnected = () => Boolean(token) && Date.now() < expiresAt;
 
-export function loadGis() {
-  gisPromise ??= new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = GIS_URL;
-    script.onload = resolve;
-    script.onerror = () => {
-      gisPromise = null;
-      reject(new Error('Não foi possível carregar o login do Google.'));
-    };
-    document.head.append(script);
-  });
-  return gisPromise;
-}
-
-export async function connect(clientId) {
-  if (!clientId) throw new Error('Informe o Client ID do Google em Configurações.');
-  await loadGis();
-  return new Promise((resolve, reject) => {
-    google.accounts.oauth2.initTokenClient({
-      client_id: clientId,
-      scope: SCOPE,
-      callback: (response) => {
-        if (response.error) {
-          reject(new Error(response.error_description || response.error));
-          return;
-        }
-        token = response.access_token;
-        expiresAt = Date.now() + (Number(response.expires_in) - 60) * 1000;
-        resolve();
-      },
-      error_callback: () => reject(new Error('O login do Google foi cancelado.')),
-    }).requestAccessToken();
-  });
+export function connect(accessToken) {
+  token = accessToken;
+  expiresAt = Date.now() + TOKEN_LIFE;
 }
 
 export function disconnect() {
-  if (token) google.accounts.oauth2.revoke(token);
   token = null;
   expiresAt = 0;
 }
@@ -87,20 +54,29 @@ function toEvent(lesson, student) {
   };
 }
 
-/** Cria ou atualiza o evento da aula e devolve o id do evento. */
+/**
+ * Cria ou atualiza o evento da aula e devolve o id do evento.
+ * O id vem da própria aula: dois aparelhos sincronizando juntos não duplicam.
+ */
 export async function pushLesson(calendarId, lesson, student) {
   const base = eventsPath(calendarId);
-  const body = toEvent(lesson, student);
+  const body = { ...toEvent(lesson, student), status: 'confirmed' };
+  const update = (id) => request(`${base}/${encodeURIComponent(id)}`, { method: 'PATCH', body });
   if (lesson.googleEventId) {
     try {
-      const path = `${base}/${encodeURIComponent(lesson.googleEventId)}`;
-      return (await request(path, { method: 'PATCH', body })).id;
+      return (await update(lesson.googleEventId)).id;
     } catch (error) {
-      // Evento apagado no Google: cria outro abaixo.
+      // Evento não existe mais no Google: cria outro abaixo.
       if (error.status !== 404 && error.status !== 410) throw error;
     }
   }
-  return (await request(base, { method: 'POST', body })).id;
+  const id = lesson.id.replace(/-/g, '').toLowerCase();
+  try {
+    return (await request(base, { method: 'POST', body: { ...body, id } })).id;
+  } catch (error) {
+    if (error.status !== 409) throw error;
+    return (await update(id)).id;
+  }
 }
 
 export async function deleteLesson(calendarId, eventId) {

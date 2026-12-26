@@ -8,15 +8,22 @@ Sistema para organizar aulas particulares: agenda, alunos, planos, atividades, r
 python3 -m http.server 8000
 ```
 
+## Login e dados
+
+O login (conta Google) e os dados usam o Firebase. Cada pessoa só acessa os próprios dados, conforme `firestore.rules`. Sem a configuração em `js/firebase-config.js`, o sistema funciona sem login e guarda tudo no navegador.
+
+1. No [console do Firebase](https://console.firebase.google.com/), crie um projeto.
+2. Em **Authentication**, ative o provedor **Google**. Em **Settings > Authorized domains**, adicione o domínio do site.
+3. Em **Firestore Database**, crie o banco e publique o conteúdo de `firestore.rules` na aba **Rules**.
+4. Em **Project settings**, adicione um app da Web e copie o `firebaseConfig` para `js/firebase-config.js` (`export default { ... };`).
+5. No mesmo projeto, ative a [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com).
+
+O `firebaseConfig` é público por natureza: a proteção vem das regras do Firestore.
+
 ## Google Agenda
 
-1. No [Google Cloud](https://console.cloud.google.com/), crie um projeto e ative a **Google Calendar API**.
-2. Em **Google Auth Platform**, configure o app como Externo e adicione seu e-mail como usuário de teste.
-3. Crie um cliente do tipo **Aplicativo da Web** e, em **Origens JavaScript autorizadas**, coloque o endereço do site só com o domínio (por exemplo, `https://carlos-gabryel.github.io`).
-4. Cole o Client ID em **Configurações** no sistema e clique em **Conectar**.
+Depois de entrar, use **Conectar agenda**. O acesso dura cerca de uma hora e fica só na memória da página.
 
-O acesso do Google dura cerca de uma hora e fica só na memória da página. Depois disso, clique em **Conectar agenda** de novo.
+## Biblioteca do Firebase
 
-## Dados
-
-Tudo fica salvo no navegador de quem usa (localStorage). Nada é enviado para este repositório. Use **Configurações > Baixar cópia** para guardar ou levar os dados a outro aparelho.
+`vendor/firebase.js` é gerado com esbuild a partir do pacote `firebase` (13.5.1), só com as funções importadas em `js/cloud.js`.

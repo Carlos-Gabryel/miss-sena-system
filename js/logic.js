@@ -34,7 +34,8 @@ export function monthBill(state, ym, today = ymd(new Date())) {
     const dueDate = `${shiftMonth(ym, 1)}-${pad(student.dueDay || 5)}`;
     const lateDays = balance > 0 ? Math.max(0, dayBetween(dueDate, today)) : 0;
     return { student, lessons, total, paid, balance, dueDate, lateDays };
-  }).filter((row) => row.total > 0 || row.paid > 0);
+  }).filter((row) => row.total > 0 || row.paid > 0)
+    .sort((a, b) => a.student.name.localeCompare(b.student.name, 'pt-BR'));
 }
 
 /** Tudo que está em atraso, em qualquer mês. */

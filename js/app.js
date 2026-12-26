@@ -1,5 +1,6 @@
 import * as store from './store.js';
 import * as google from './google-calendar.js';
+import * as cloud from './cloud.js';
 import { syncAll } from './sync.js';
 import * as L from './logic.js';
 import { icon, esc, toast, modal, confirmBox, field, area, select, check, copy, download } from './ui.js';
@@ -10,7 +11,7 @@ const S = store.getState;
 const today = () => L.ymd(new Date());
 const student = (id) => S().students.find((s) => s.id === id);
 const lesson = (id) => S().lessons.find((l) => l.id === id);
-const ui = { week: L.startOfWeek(new Date()), month: today().slice(0, 7), profileTab: 'aulas', report: null, sync: '' };
+const ui = { week: L.startOfWeek(new Date()), month: today().slice(0, 7), profileTab: 'aulas', sync: '', gate: cloud.enabled ? 'loading' : '' };
 
 const STATUS = { agendada: 'Agendada', dada: 'Aula dada', faltou: 'Faltou', cancelada: 'Cancelada' };
 const PAGES = [
@@ -54,7 +55,7 @@ function pending() {
 function viewHoje() {
   if (!S().students.length) {
     return head('Boas-vindas!', 'Tudo das suas aulas particulares em um só lugar.') + `<section class="hero welcome">
-      <div><h2>Comece em 3 passos</h2><ol><li>Cadastre seus alunos e o valor da aula</li><li>Marque as aulas da semana</li><li>Conecte o Google Agenda em Configurações</li></ol></div></section>
+      <div><h2>Comece em 3 passos</h2><ol><li>Cadastre seus alunos e o valor da aula</li><li>Marque as aulas da semana</li><li>Conecte o Google Agenda no menu</li></ol></div></section>
       <div class="quick">${btn(`${icon('plus')} Cadastrar aluno`, 'student')}${btn(`${icon('today')} Ver com dados de exemplo`, 'sample')}</div>`;
   }
   const now = L.localStamp(new Date());
@@ -176,51 +177,54 @@ function viewAba(id) {
 
 function viewConfig() {
   const c = S().settings;
+  const user = cloud.currentUser();
   return head('Configurações', 'Seus dados, Google Agenda e cópia de segurança.')
     + `<div class="cols even"><section class="card"><h2>Seus dados</h2><form data-form="profile">${field('Como quer ser chamado(a)', 'teacher', c.teacher)}${field('Chave Pix (vai na mensagem de cobrança)', 'pixKey', c.pixKey)}${field('Média para passar', 'passing', c.passing || 6, 'type="number" min="0" max="10" step="0.1"')}<button class="btn primary">Salvar</button></form></section>
+    <section class="card"><h2>Sua conta</h2>${user ? `<p>Você entrou como <b>${esc(user.email)}</b>. Tudo que você muda aqui aparece nos outros aparelhos com esta conta.</p><div class="bar">${btn('Sair', 'logout')}</div>` : '<p>O login ainda não foi ativado. Por enquanto os dados ficam só neste navegador.</p>'}</section>
     <section class="card"><h2>Google Agenda</h2><p>${google.isConnected() ? 'Conectado. As aulas sincronizam nos dois sentidos.' : 'As aulas marcadas aqui aparecem na sua agenda. Se você mudar o horário por lá, muda aqui também.'}</p>
-      <form data-form="google">${field('Client ID do Google', 'googleClientId', c.googleClientId, 'placeholder="...apps.googleusercontent.com" autocomplete="off" spellcheck="false"')}<div class="bar"><button class="btn primary">Salvar</button>${c.googleClientId ? (google.isConnected() ? btn('Desconectar', 'disconnect', 'type="button"') : btn('Conectar', 'sync', 'type="button"')) : ''}</div></form>
-      <details ${c.googleClientId ? '' : 'open'}><summary>Como conseguir o Client ID (só uma vez)</summary><ol>
-        <li>Abra o <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud</a> e crie um projeto.</li>
-        <li>Ative a <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noopener">Google Calendar API</a>.</li>
-        <li>Em <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a>, configure o app como Externo e adicione seu e-mail em Público, Usuários de teste.</li>
-        <li>Em Clientes, crie um do tipo Aplicativo da Web. Em Origens JavaScript autorizadas, coloque: <code>${esc(location.origin)}</code></li>
-        <li>Copie o Client ID e cole acima.</li></ol></details></section>
-    <section class="card"><h2>Cópia de segurança</h2><p>Tudo fica salvo só neste navegador. Baixe uma cópia de vez em quando e use o arquivo para passar os dados a outro aparelho.</p><div class="bar">${btn('Baixar cópia', 'backup')}${btn('Restaurar cópia', 'restore')}${btn('Apagar tudo', 'wipe', '', 'danger')}</div></section></div>`;
+      ${user ? `<div class="bar">${google.isConnected() ? btn('Sincronizar agora', 'sync') + btn('Desconectar', 'disconnect') : btn('Conectar', 'sync', '', 'primary')}</div><p class="hint">Por segurança, o Google pede para conectar de novo depois de 1 hora.</p>` : '<p class="hint">Fica disponível quando o login for ativado.</p>'}</section>
+    <section class="card"><h2>Cópia de segurança</h2><p>Baixe um arquivo com tudo que você cadastrou, por garantia.</p><div class="bar">${btn('Baixar cópia', 'backup')}${btn('Restaurar cópia', 'restore')}${btn('Apagar tudo', 'wipe', '', 'danger')}</div></section></div>`;
 }
 
 /* ---------- Moldura ---------- */
 function syncButton() {
-  const c = S().settings;
   const label = ui.sync === 'busy' ? 'Sincronizando…' : ui.sync === 'error' ? 'Erro, tentar de novo' : google.isConnected() ? 'Agenda em dia' : 'Conectar agenda';
-  return `<button class="sync ${google.isConnected() && ui.sync !== 'error' ? 'on' : ''}" data-act="${c.googleClientId ? 'sync' : 'go'}" data-to="config" ${ui.sync === 'busy' ? 'disabled' : ''}>${icon('sync')} ${label}</button>`;
+  return `<button class="sync ${google.isConnected() && ui.sync !== 'error' ? 'on' : ''}" data-act="${cloud.currentUser() ? 'sync' : 'go'}" data-to="config" ${ui.sync === 'busy' ? 'disabled' : ''}>${icon('sync')} ${label}</button>`;
+}
+
+function gate() {
+  const loading = ui.gate === 'loading';
+  $('#main').innerHTML = `<section class="login"><span class="logo">${icon('plan')}</span><h1>Miss Sena</h1><p>${loading ? 'Abrindo suas aulas…' : 'Suas aulas particulares organizadas, no celular e no computador.'}</p>
+    ${loading ? '' : btn('<svg class="g" viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285F4" d="M45 24.5c0-1.6-.1-2.800-.4-4H24v7.5h12c-.2 2-1.5 4.900-4.5 6.900l7 5.400c4.200-3.900 6.5-9.5 6.5-15.800z"/><path fill="#34A853" d="M24 46c5.900 0 10.900-2 14.5-5.300l-7-5.400c-1.900 1.300-4.400 2.200-7.5 2.200-5.800 0-10.700-3.800-12.400-9.100l-7.200 5.6C8 41.100 15.400 46 24 46z"/><path fill="#FBBC05" d="M11.6 28.400a13.5 13.5 0 0 1 0-8.700l-7.200-5.6a22 22 0 0 0 0 19.900z"/><path fill="#EA4335" d="M24 10.5c4.100 0 6.900 1.800 8.5 3.300l6.200-6C34.900 4.200 29.900 2 24 2 15.400 2 8 6.900 4.400 14.100l7.200 5.6C13.300 14.300 18.200 10.5 24 10.5z"/></svg> Entrar com o Google', 'login', '', 'big')}</section>`;
 }
 
 function render() {
+  document.body.classList.toggle('gate', Boolean(ui.gate));
+  if (ui.gate) return gate();
   const [page, arg] = (location.hash.slice(1) || 'hoje').split('/');
   const views = { hoje: viewHoje, semana: viewSemana, alunos: viewAlunos, aluno: () => viewAluno(arg), atividades: viewAtividades, relatorios: viewRelatorios, financeiro: viewFinanceiro, aba: () => viewAba(arg), config: viewConfig };
   const current = page === 'aluno' ? 'alunos' : page;
   const link = ([key, label, ic]) => `<a href="#${key}" ${current === key || `${page}/${arg}` === key ? 'aria-current="page"' : ''}>${icon(ic)}<span>${esc(label)}</span></a>`;
   $('#side').innerHTML = `<div class="brand"><span class="logo">${icon('plan')}</span><div><b>Miss Sena</b><small>Aulas particulares</small></div></div>
-    <nav>${PAGES.map(link).join('')}${S().tabs.map((t) => link([`aba/${t.id}`, t.name, 'tab'])).join('')}<button data-act="newTab">${icon('plus')}<span>Criar uma aba</span></button></nav>
+    <nav>${PAGES.map(link).join('')}${[...S().tabs].sort(byName).map((t) => link([`aba/${t.id}`, t.name, 'tab'])).join('')}<button data-act="newTab">${icon('plus')}<span>Criar uma aba</span></button></nav>
     <div class="sidefoot">${syncButton()}${link(['config', 'Configurações', 'gear'])}</div>`;
   $('#bottom').innerHTML = `${[PAGES[0], PAGES[1], PAGES[2], PAGES[5]].map(link).join('')}<button data-act="menu">${icon('menu')}<span>Mais</span></button>`;
-  $('#main').innerHTML = `${S().settings.sample ? `<div class="sample"><span>Você está vendo dados de exemplo. Eles não vão para o Google Agenda.</span>${btn('Começar com os meus', 'clearSample')}</div>` : ''}${(views[page] || viewHoje)()}`;
+  $('#main').innerHTML = `${store.isDemo() ? `<div class="sample"><span>Você está vendo dados de exemplo. Eles não vão para o Google Agenda.</span>${btn('Começar com os meus', 'clearSample')}</div>` : ''}${(views[page] || viewHoje)()}`;
 }
 
 /* ---------- Aulas ---------- */
 let syncTimer;
 function queueSync() {
-  if (!google.isConnected()) return;
+  if (!google.isConnected() || store.isDemo()) return;
   clearTimeout(syncTimer);
   syncTimer = setTimeout(sync, 800);
 }
 
 async function sync() {
-  if (S().settings.sample) { toast('Saia dos dados de exemplo para sincronizar.'); return; }
+  if (store.isDemo()) { toast('Saia dos dados de exemplo para sincronizar.'); return; }
   ui.sync = 'busy'; render();
   try {
-    if (!google.isConnected()) await google.connect(S().settings.googleClientId);
+    if (!google.isConnected()) google.connect(await cloud.calendarToken());
     await syncAll();
     ui.sync = '';
     toast('Google Agenda sincronizado.');
@@ -524,19 +528,23 @@ const actions = {
   tabDone: (d) => store.save('tabs', { id: d.tab, rows: tab(d.tab).rows.map((r) => (r.id === d.id ? { ...r, done: !r.done } : r)) }),
   sync,
   disconnect: () => { google.disconnect(); ui.sync = ''; render(); },
-  sample: () => { const data = sampleData(); store.replaceAll({ ...data, settings: { ...S().settings, ...data.settings, sample: true } }); },
-  clearSample: () => { store.replaceAll({ settings: { googleClientId: S().settings.googleClientId } }); location.hash = 'hoje'; },
+  sample: () => store.startDemo(sampleData()),
+  clearSample: () => { store.stopDemo(); location.hash = 'hoje'; },
+  login: async () => { try { await cloud.login(); } catch (error) { toast(error.message); } },
+  logout: () => confirmBox('Sair da conta?', 'Seus dados continuam salvos na conta e saem deste aparelho.', 'Sair', async () => {
+    try { await cloud.logout(); location.hash = ''; location.reload(); } catch (error) { toast(error.message); }
+  }),
   backup: () => download(`miss-sena-${today()}.json`, store.exportBackup(), 'application/json'),
   restore: () => {
     const input = document.createElement('input');
     input.type = 'file'; input.accept = '.json,application/json';
     input.onchange = async () => {
       const text = await input.files[0].text();
-      confirmBox('Restaurar cópia?', 'Os dados atuais deste navegador serão trocados pelos do arquivo.', 'Restaurar', () => { try { store.importBackup(text); toast('Cópia restaurada.'); } catch { toast('Este arquivo não é uma cópia válida.'); } });
+      confirmBox('Restaurar cópia?', 'Os dados atuais serão trocados pelos do arquivo, em todos os seus aparelhos.', 'Restaurar', () => { try { store.importBackup(text); toast('Cópia restaurada.'); } catch { toast('Este arquivo não é uma cópia válida.'); } });
     };
     input.click();
   },
-  wipe: () => confirmBox('Apagar tudo?', 'Alunos, aulas e pagamentos somem deste navegador. O que já está no Google Agenda continua lá.', 'Apagar tudo', () => { store.replaceAll({ settings: S().settings }); location.hash = 'hoje'; }),
+  wipe: () => confirmBox('Apagar tudo?', 'Alunos, aulas e pagamentos somem de todos os seus aparelhos. O que já está no Google Agenda continua lá.', 'Apagar tudo', () => { store.replaceAll({ settings: S().settings }); location.hash = 'hoje'; }),
 };
 
 document.addEventListener('click', (event) => {
@@ -551,7 +559,6 @@ document.addEventListener('submit', (event) => {
   event.preventDefault();
   const d = Object.fromEntries(new FormData(event.target));
   store.saveSettings(Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v.trim()])));
-  if (kind === 'google' && d.googleClientId.trim()) google.loadGis().catch(() => {});
   toast('Salvo.');
 });
 
@@ -560,4 +567,21 @@ store.subscribe(render);
 render();
 // Atualiza "em X minutos" sem atrapalhar quem está digitando.
 setInterval(() => { if ((location.hash.slice(1) || 'hoje') === 'hoje' && !document.querySelector('dialog')) render(); }, 60000);
-if (S().settings.googleClientId) google.loadGis().catch(() => {});
+
+/** Quem já usava sem login pode levar os dados para a conta. */
+function offerLocalData() {
+  const local = store.readLocal();
+  if (!local?.students?.length) return;
+  modal({
+    title: 'Levar seus dados para a conta?', submit: 'Levar para a conta',
+    body: `<p>Este navegador tem ${plural(local.students.length, 'aluno cadastrado', 'alunos cadastrados')} antes do login. Eles passam a aparecer em todos os seus aparelhos.</p>`,
+    onSubmit: () => { store.mergeIntoAccount(local); store.clearLocal(); toast('Dados levados para a conta.'); },
+  });
+}
+
+if (cloud.enabled) {
+  cloud.start({
+    onUser(user) { ui.gate = user ? '' : 'login'; render(); if (user) offerLocalData(); },
+    onFail(error) { toast(error.message); },
+  }).catch(() => { toast('Não foi possível abrir. Confira a internet e recarregue a página.'); });
+}
